@@ -3,21 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { rateAnswersBatch } from "@/lib/claude";
 import { transcribeRecordingDetailed } from "@/lib/transcribe";
 import { sendRatingCompleteEmail } from "@/lib/mailer";
-
-const RATING_LABELS: Array<[number, string]> = [
-  [9, "Excellent"],
-  [8, "Good"],
-  [6, "Average"],
-  [4, "Below Average"],
-  [0, "Poor"],
-];
-
-function getRatingLabel(score: number): string {
-  for (const [threshold, label] of RATING_LABELS) {
-    if (score >= threshold) return label;
-  }
-  return "Poor";
-}
+import { NO_ANSWERS_LABEL, overallFromQuestionScores } from "@/lib/scoring";
 
 export async function rateTest(
   testId: string,
@@ -136,14 +122,12 @@ export async function rateTest(
     // doesn't stay stuck at "Rating in progress..." forever.
     await prisma.test.update({
       where: { id: testId },
-      data: { overallScore: 0, overallRating: "No Answers" },
+      data: { overallScore: 0, overallRating: NO_ANSWERS_LABEL },
     });
     return { ok: true, transcription };
   }
 
-  const overallScore =
-    Math.round((ratings.reduce((a, b) => a + b, 0) / ratings.length) * 10) / 10;
-  const overallRating = getRatingLabel(overallScore);
+  const { overallScore, overallRating } = overallFromQuestionScores(ratings);
 
   await prisma.test.update({
     where: { id: testId },

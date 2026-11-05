@@ -30,5 +30,6 @@
     ".next/dev/types/**/*.ts",
     "**/*.mts"
   ],
-  "exclude": ["node_modules"]
+  "comment:exclude": "The end-to-end specs import @playwright/test, which is not a dependency of the app. Until it is installed they would fail the project typecheck; Playwright typechecks them itself when it runs.",
+  "exclude": ["node_modules", "tests/e2e"]
 }

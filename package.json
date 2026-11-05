@@ -9,7 +9,10 @@
     "db:migrate": "npx tsx --env-file=.env scripts/migrate-turso.ts",
     "db:seed": "npx tsx --env-file=.env prisma/seed.ts",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "tsx --test --conditions=react-server \"tests/unit/*.test.ts\"",
+    "test:smoke": "node tests/smoke.mjs",
+    "test:e2e": "playwright test -c tests/e2e/playwright.config.ts"
   },
   "dependencies": {
     "@auth/prisma-adapter": "^2.11.2",
