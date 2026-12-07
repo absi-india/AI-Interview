@@ -2,6 +2,7 @@ import { auth } from "@/auth";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getRecordingPlaybackPath } from "@/lib/recording";
+import { getRecordingRetention } from "@/lib/recordingRetentionStore";
 
 export async function GET(
   _req: NextRequest,
@@ -31,5 +32,7 @@ export async function GET(
     videoUrl: getRecordingPlaybackPath(q.id, q.videoUrl),
   }));
 
-  return NextResponse.json({ test: { ...test, questions } });
+  const recordingRetention = await getRecordingRetention(test.id);
+
+  return NextResponse.json({ test: { ...test, questions, recordingRetention } });
 }

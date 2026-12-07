@@ -3,6 +3,14 @@
 import { use, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import {
+  DEFAULT_RETENTION,
+  describeRetention,
+  maxAmountFor,
+  parseRetention,
+  type RecordingRetention,
+  type RetentionUnit,
+} from "@/lib/recordingRetention";
 
 type Question = {
   id: string;
@@ -21,6 +29,7 @@ type Test = {
   inviteExpiresAt: string | null;
   candidate: { name: string };
   questions: Question[];
+  recordingRetention?: RecordingRetention;
 };
 
 interface AiDebugInfo {
@@ -86,6 +95,8 @@ export default function ReviewQuestionsPage({
   const [inviteLink, setInviteLink] = useState("");
   const [inviteValidityAmount, setInviteValidityAmount] = useState("7");
   const [inviteValidityUnit, setInviteValidityUnit] = useState<"minutes" | "hours" | "days">("days");
+  const [retentionAmount, setRetentionAmount] = useState(String(DEFAULT_RETENTION.amount));
+  const [retentionUnit, setRetentionUnit] = useState<RetentionUnit>(DEFAULT_RETENTION.unit);
   const [debug] = useState<AiDebugInfo | null>(() => {
     if (typeof window === "undefined") return null;
     try {
@@ -107,13 +118,24 @@ export default function ReviewQuestionsPage({
           initial[q.id] = q.questionText;
         });
         setEdits(initial);
+        // On a resend, start from what was chosen the first time.
+        if (d.test?.recordingRetention) {
+          setRetentionAmount(String(d.test.recordingRetention.amount));
+          setRetentionUnit(d.test.recordingRetention.unit);
+        }
       });
   }, [id]);
 
   async function handleApprove() {
-    setLoading(true);
     setError("");
     setInviteLink("");
+
+    const retention = parseRetention(retentionAmount, retentionUnit);
+    if (!retention.ok) {
+      setError(retention.error);
+      return;
+    }
+    setLoading(true);
 
     const res = await fetch(`/api/tests/${id}/approve-and-invite`, {
       method: "POST",
@@ -122,6 +144,8 @@ export default function ReviewQuestionsPage({
         edits,
         inviteValidityAmount: inviteValidityAmount.trim() || "1",
         inviteValidityUnit,
+        recordingRetentionAmount: retention.value.amount,
+        recordingRetentionUnit: retention.value.unit,
       }),
     });
     const data = await res.json();
@@ -312,6 +336,57 @@ export default function ReviewQuestionsPage({
               </select>
             </label>
           </div>
+        </div>
+
+        <div className="mb-4 rounded-xl border border-[#e7ebf0] bg-white p-4">
+          <div className="mb-3">
+            <h2 className="text-sm font-semibold text-[#0f172a]">Keep Interview Recordings For</h2>
+            <p className="mt-1 text-xs text-[#64748b]">
+              How long the candidate&apos;s video recordings are kept after they finish the interview. After that
+              they are deleted; scores and transcripts stay. At most 1 month.
+            </p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-[120px_1fr]">
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-[#475569]">Duration</span>
+              <input
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={maxAmountFor(retentionUnit)}
+                step={1}
+                value={retentionAmount}
+                onChange={(e) => setRetentionAmount(e.target.value)}
+                className="input-dark"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-[#475569]">Unit</span>
+              <select
+                value={retentionUnit}
+                onChange={(e) => {
+                  const unit = e.target.value as RetentionUnit;
+                  setRetentionUnit(unit);
+                  // Months only goes up to 1, so a number typed for days would not fit.
+                  if (Number(retentionAmount) > maxAmountFor(unit)) setRetentionAmount(String(maxAmountFor(unit)));
+                }}
+                className="input-dark"
+              >
+                <option value="days">Days</option>
+                <option value="months">Months</option>
+              </select>
+            </label>
+          </div>
+          {(() => {
+            const r = parseRetention(retentionAmount, retentionUnit);
+            return r.ok ? (
+              <p className="mt-2 text-xs text-[#64748b]">
+                Recordings will be deleted {describeRetention(r.value)} after the interview is completed.
+              </p>
+            ) : (
+              <p className="mt-2 text-xs text-red-600">{r.error}</p>
+            );
+          })()}
         </div>
 
         <div className="flex gap-4">

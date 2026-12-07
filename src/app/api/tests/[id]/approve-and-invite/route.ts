@@ -2,6 +2,8 @@ import { auth } from "@/auth";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { buildInviteLink, sendInterviewInvite } from "@/lib/mailer";
+import { parseRetention } from "@/lib/recordingRetention";
+import { setRecordingRetention } from "@/lib/recordingRetentionStore";
 
 const VALIDITY_UNIT_MS: Record<string, number> = {
   minutes: 60 * 1000,
@@ -50,6 +52,21 @@ export async function POST(
 
     const body = await req.json();
     const { edits } = body as { edits: Record<string, string> };
+
+    // Checked before anything is saved, so a bad value changes nothing. An
+    // older page that does not send it leaves the current choice alone.
+    const { recordingRetentionAmount, recordingRetentionUnit } = body as {
+      recordingRetentionAmount?: unknown;
+      recordingRetentionUnit?: unknown;
+    };
+    const retention =
+      recordingRetentionAmount === undefined && recordingRetentionUnit === undefined
+        ? null
+        : parseRetention(recordingRetentionAmount, recordingRetentionUnit);
+    if (retention && !retention.ok) {
+      return NextResponse.json({ error: retention.error }, { status: 400 });
+    }
+    if (retention) await setRecordingRetention(id, retention.value);
 
     // Save any edited question text
     await Promise.all(

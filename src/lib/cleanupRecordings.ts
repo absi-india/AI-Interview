@@ -3,14 +3,50 @@ import { BUCKET_RECORDINGS, deleteFile } from "@/lib/minio";
 import { createRecordingDbRef, parseRecordingRef } from "@/lib/recording";
 import { getLocalResumePath } from "@/lib/resumeFile";
 import { ensureStoredFileTable } from "@/lib/storedFile";
+import { MIN_RETENTION_DAYS } from "@/lib/recordingRetention";
+import { getRetentionDaysFor } from "@/lib/recordingRetentionStore";
 import { unlink } from "node:fs/promises";
 
-const RECORDING_RETENTION_DAYS = 7;
+/**
+ * How old an unreferenced file must be before the orphan sweep takes it. This
+ * is a grace period for the moment between writing a file and pointing a
+ * question at it, not a retention choice, so it does not follow what was
+ * chosen for each interview.
+ */
+const ORPHAN_GRACE_DAYS = 7;
 /** Enough work for one cron run without risking its time limit. */
 const BATCH = 250;
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 /**
- * Delete recordings once their interview is older than the retention period.
+ * Completed interviews whose recordings have outlived what was chosen for
+ * them when their questions were prepared.
+ *
+ * Only interviews that still have a recording are looked at, and everything
+ * older than the longest retention has already been cleared, so this stays
+ * about a month of interviews however long the portal runs.
+ */
+async function expiredInterviewIds(now: number): Promise<string[]> {
+  const candidates = await prisma.test.findMany({
+    where: {
+      status: "COMPLETED",
+      completedAt: { lt: new Date(now - MIN_RETENTION_DAYS * DAY_MS) },
+      questions: { some: { videoUrl: { not: null } } },
+    },
+    select: { id: true, completedAt: true },
+  });
+  if (candidates.length === 0) return [];
+
+  const days = await getRetentionDaysFor(candidates.map((t) => t.id));
+  return candidates
+    .filter((t) => t.completedAt && t.completedAt.getTime() < now - (days.get(t.id) ?? 0) * DAY_MS)
+    .map((t) => t.id);
+}
+
+/**
+ * Delete recordings once their interview is older than the retention chosen
+ * for it (see recordingRetention.ts).
  *
  * The recording is deleted before the reference to it is cleared, which is the
  * opposite of what this did. Clearing the reference first meant that any
@@ -21,13 +57,11 @@ const BATCH = 250;
  * order a failure leaves the reference intact and the next run tries again.
  */
 export async function cleanupExpiredRecordings() {
-  const cutoff = new Date(Date.now() - RECORDING_RETENTION_DAYS * 24 * 60 * 60 * 1000);
+  const now = Date.now();
+  const expired = await expiredInterviewIds(now);
 
   const questions = await prisma.question.findMany({
-    where: {
-      videoUrl: { not: null },
-      test: { status: "COMPLETED", completedAt: { lt: cutoff } },
-    },
+    where: { videoUrl: { not: null }, testId: { in: expired } },
     select: { id: true, videoUrl: true },
     take: BATCH,
   });
@@ -79,7 +113,7 @@ export async function cleanupExpiredRecordings() {
     });
   }
 
-  const orphans = await sweepOrphanedRecordings(cutoff);
+  const orphans = await sweepOrphanedRecordings(new Date(now - ORPHAN_GRACE_DAYS * DAY_MS));
 
   return {
     scanned: questions.length,
@@ -94,7 +128,7 @@ export async function cleanupExpiredRecordings() {
  *
  * Files orphaned by the previous ordering are invisible to the pass above,
  * which can only find a file by following a reference to it, so they would sit
- * in the database for good. Only files older than the retention window are
+ * in the database for good. Only files older than the grace period are
  * considered: a recording is written and its question updated in the same
  * request, and a file in that gap would otherwise look unreferenced.
  */
