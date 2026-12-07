@@ -13,8 +13,8 @@ export type RetentionUnit = (typeof RETENTION_UNITS)[number];
 export const DAYS_PER_MONTH = 30;
 export const MIN_RETENTION_DAYS = 1;
 export const MAX_RETENTION_DAYS = DAYS_PER_MONTH;
-/** What applies to a recruiter who has never chosen. Unchanged from before the setting existed. */
-export const DEFAULT_RETENTION_DAYS = 7;
+/** What applies when the recruiter does not choose: the full month. */
+export const DEFAULT_RETENTION_DAYS = 30;
 
 export type RecordingRetention = { amount: number; unit: RetentionUnit; days: number };
 

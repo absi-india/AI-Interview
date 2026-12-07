@@ -28,8 +28,8 @@ test("only whole numbers of one or more, in a known unit, are accepted", () => {
   assert.equal(parseRetention(5, undefined).ok, false);
 });
 
-test("the default is what applied before the setting existed", () => {
-  assert.equal(DEFAULT_RETENTION_DAYS, 7);
+test("without a choice, recordings are kept for the full month", () => {
+  assert.equal(DEFAULT_RETENTION_DAYS, 30);
 });
 
 test("a retention reads naturally", () => {
